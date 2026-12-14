@@ -241,8 +241,9 @@ const START={id:'start',n:'Start',c:'normal',r:1,par:.3,s:[]};
 // ---------- Strecke ----------
 let G=null;
 const SET_KEY='bb_settings_v1',BEST_KEY='bb_best_v1';
-let settings={rounds:5,win:6,swin:3,sens:1,q:'hoch',vol:.8,skin:'streifen'};
+let settings={rounds:5,win:999,swin:3,sens:1,q:'hoch',vol:.8,skin:'streifen'};
 try{const s=JSON.parse(localStorage.getItem(SET_KEY));if(s)settings={...settings,...s}}catch(e){}
+if(!settings.v2){settings.win=999;settings.v2=1}
 const saveSet=()=>{try{localStorage.setItem(SET_KEY,JSON.stringify(settings))}catch(e){}};
 let best=0;try{best=+localStorage.getItem(BEST_KEY)||0}catch(e){}
 const cx=c=>c.i*CS,cz=c=>c.j*CS;
@@ -755,7 +756,7 @@ function appendPick(pid,m,slot){
 function autoPick(slot){const c=PIECES.filter(p=>p.r===1&&(fits(p,1)||(p.mir&&fits(p,-1))));const p=c[Math.random()*c.length|0]||PIECES[0];appendPick(PIECES.indexOf(p),fits(p,1)?1:-1,slot)}
 function advanceBuild(){
   if(HS.bq.length){HS.bi=HS.bq.shift();unstick();pubHS();return}
-  HS.ph='play';trackSig='';syncTrack();HS.par=computePar();HS.mx=HS.par+4;HS.pe=HS.solo?0:Date.now()+123000;pubHS();
+  HS.ph='play';trackSig='';syncTrack();HS.par=computePar();HS.mx=HS.par+Math.max(4,Math.ceil(HS.par*.5));HS.pd=HS.solo?0:Math.min(360,75+10*(G.pieces.length-Math.max(1,physRange().ps)))*1000;HS.pe=HS.solo?0:Date.now()+HS.pd;pubHS();
 }
 function stOf(k){const pr=presOf(HS.pl[k].p);const st=pr&&pr.st;return st&&st.r===HS.rd&&st.e===HS.ep?st:null}
 function finishRound(){
@@ -765,7 +766,7 @@ function finishRound(){
     if(HS.bud<0){HS.ph='end';if(HS.pc.length>best){best=HS.pc.length;try{localStorage.setItem(BEST_KEY,best)}catch(e){}}}else HS.ph='sum';HS.until=0;pubHS();return}
   const bonus=HS.pl.map(()=>0);
   if(res.some(r=>!r.g))for(const r of res)for(const b in r.pen){const k=+b;if(k>=0&&k<n)bonus[k]+=num(r.pen[b],9)}
-  HS.last=res.map((r,k)=>{const bo=Math.min(3,bonus[k]);HS.tot[k]=(HS.tot[k]||0)+r.s-bo;return[r.s,bo,r.g?1:0]});
+  HS.last=res.map((r,k)=>{const bo=Math.min(3,bonus[k]);HS.tot[k]=(HS.tot[k]||0)+(r.s-HS.par)-bo;return[r.s,bo,r.g?1:0]});
   HS.ph='sum';HS.until=Date.now()+10000;pubHS();
 }
 function nextRound(){if(!HS.solo&&HS.rd>=HS.rds){HS.ph='end';pubHS();return}HS.rd++;startBuild()}
@@ -916,18 +917,19 @@ function updateHUD(){
   if(HS.ph==='build'){$('#rs').textContent='Bauphase';tm.hidden=true;const b=HS.pl[HS.bi];
     if(b&&HS.bi!==mySlot()){pc.hidden=false;pc.innerHTML=`<span class="dot" style="background:${PCOL[b.c%PCOL.length]}"></span><span></span>`;pc.lastChild.textContent=`${b.n} baut gerade …`}else pc.hidden=true}
   else if(HS.ph==='play'){$('#rs').textContent=`Par ${HS.par} · Max ${HS.mx}`;
-    if(HS.pe){tm.hidden=false;const left=Math.max(0,HS.pe-Date.now());tm.firstChild.style.width=(left/123000*100).toFixed(1)+'%';$('#rs').textContent+=` · ${Math.ceil(left/1000)} s`}else tm.hidden=true;
+    if(HS.pe){tm.hidden=false;const left=Math.max(0,HS.pe-Date.now());tm.firstChild.style.width=(left/(HS.pd||123000)*100).toFixed(1)+'%';$('#rs').textContent+=` · ${Math.ceil(left/1000)} s`}else tm.hidden=true;
     const s=mySlot();if(s>=0&&myDone){pc.hidden=false;pc.textContent=B.sunk?'Eingelocht! Warte auf die anderen':'Fertig für diese Runde'}else if(s<0){pc.hidden=false;pc.textContent='Du schaust zu'}else pc.hidden=true;
     $('#strokeLbl').textContent=`Schlag ${myStrokes+1}`;}
   else{$('#rs').textContent='Wertung';tm.hidden=true;pc.hidden=true}
   const bd=$('#board');
   if(solo){bd.innerHTML=`<h3>SOLO-RUN</h3><div class="brow"><span class="nm">Budget</span><span class="tt" style="color:${HS.bud<=2?'var(--coral)':'var(--lime)'}">${HS.bud}</span></div><div class="brow"><span class="nm">Bahnlänge</span><span class="tt">${HS.pc.length}</span></div><div class="brow"><span class="nm">Rekord</span><span class="tt">${best}</span></div>`;return}
   const order=HS.pl.map((p,k)=>({p,k,t:num(HS.tot[k],999)})).sort((a,b)=>a.t-b.t);
-  bd.innerHTML='<h3>GESAMT · WENIGER IST BESSER</h3>'+order.map((o,r)=>{const l=liveStrokes(o.k),gone=!peerHere(o.p.p);
+  bd.innerHTML='<h3>GESAMT ZU PAR · WENIGER IST BESSER</h3>'+order.map((o,r)=>{const l=liveStrokes(o.k),gone=!peerHere(o.p.p);
     const lv=HS.ph==='play'?(l.d?`<span class="lv ok">${l.g?'max':'✓ '+l.s}</span>`:`<span class="lv">${l.s}</span>`):'';
-    return`<div class="brow${o.k===mySlot()?' me':''}${gone?' gone':''}"><span class="rk">${r+1}</span><span class="dot" style="background:${PCOL[o.p.c%PCOL.length]}"></span><span class="nm" data-k="${o.k}"></span>${lv}<span class="tt">${o.t}</span></div>`}).join('');
+    return`<div class="brow${o.k===mySlot()?' me':''}${gone?' gone':''}"><span class="rk">${r+1}</span><span class="dot" style="background:${PCOL[o.p.c%PCOL.length]}"></span><span class="nm" data-k="${o.k}"></span>${lv}<span class="tt">${toPar(o.t)}</span></div>`}).join('');
   bd.querySelectorAll('.nm[data-k]').forEach(e=>{const k=+e.dataset.k;e.textContent=HS.pl[k].n+(k===mySlot()?' (du)':'')});
 }
+const toPar=t=>t===0?'±0':t>0?'+'+t:'−'+(-t);
 function termOf(s,g){if(g)return'';const d=s-HS.par;return s===1?'Hole-in-One':TERMS[d]?TERMS[d].replace('!',''):d<0?'Wahnsinn':`+${d}`}
 function showSummary(){
   if(HS.solo){const[s]=HS.last[0];
@@ -937,9 +939,9 @@ function showSummary(){
       <p class="small">Fällt dein Budget unter null, ist der Run vorbei.</p><div class="row2"><button class="btn" id="cont">Weiterbauen</button></div>`);
     $('#cont').onclick=()=>{hideModal();nextRound()};return}
   const last=HS.rd>=HS.rds;
-  const rows=HS.pl.map((p,k)=>({p,k,L:HS.last[k]||[0,0,1]})).sort((a,b)=>num(HS.tot[a.k],999)-num(HS.tot[b.k],999)).map(o=>`<tr><td><span class="dot" style="background:${PCOL[o.p.c%PCOL.length]}"></span> ${esc(o.p.n)}</td><td>${o.L[2]?o.L[0]+' <span class="term">max</span>':o.L[0]+(termOf(o.L[0],0)?` <span class="term">${termOf(o.L[0],0)}</span>`:'')}</td><td>${o.L[1]?'−'+o.L[1]:'–'}</td><td><b>${num(HS.tot[o.k],999)}</b></td></tr>`).join('');
+  const rows=HS.pl.map((p,k)=>({p,k,L:HS.last[k]||[0,0,1]})).sort((a,b)=>num(HS.tot[a.k],999)-num(HS.tot[b.k],999)).map(o=>`<tr><td><span class="dot" style="background:${PCOL[o.p.c%PCOL.length]}"></span> ${esc(o.p.n)}</td><td>${o.L[2]?o.L[0]+' <span class="term">max</span>':o.L[0]+(termOf(o.L[0],0)?` <span class="term">${termOf(o.L[0],0)}</span>`:'')}</td><td>${o.L[1]?'−'+o.L[1]:'–'}</td><td><b>${toPar(num(HS.tot[o.k],999))}</b></td></tr>`).join('');
   showModal(`<h2 class="t">Runde ${HS.rd} von ${HS.rds}</h2><table class="sc"><tr><th>SPIELER</th><th>SCHLÄGE</th><th>FIES-BONUS</th><th>GESAMT</th></tr>${rows}</table>
-    <p class="small">Par war ${HS.par}. Fies-Bonus gibt es, wenn andere an deinen Teilen Strafschläge kassieren und trotzdem jemand einlocht.</p>
+    <p class="small">Par war ${HS.par}. Gezählt wird, wie viele Schläge ihr über oder unter Par wart, so zählen lange Bahnen nicht mehr als kurze. Fies-Bonus gibt es, wenn andere an deinen Teilen Strafschläge kassieren und trotzdem jemand einlocht.</p>
     <p><b id="cd"></b></p>${amHost?`<div class="row2"><button class="btn" id="cont">${last?'Zum Endstand':'Nächste Runde bauen'}</button></div>`:''}`);
   if(amHost)$('#cont').onclick=()=>{HS.until=Date.now()-1};
 }
@@ -951,7 +953,7 @@ function showEnd(){
     $('#again').onclick=()=>{hideModal();startSolo()};$('#toMenu').onclick=leaveSolo;snd('fanfare');return}
   const order=HS.pl.map((p,k)=>({p,t:num(HS.tot[k],999)})).sort((a,b)=>a.t-b.t);
   showModal(`<h2 class="t">Endstand</h2><p class="win">${esc(order[0].p.n)} gewinnt!</p>
-    <table class="sc"><tr><th>PLATZ</th><th>GESAMT</th></tr>${order.map((o,k)=>`<tr><td>${k+1}. <span class="dot" style="background:${PCOL[o.p.c%PCOL.length]}"></span> ${esc(o.p.n)}</td><td><b>${o.t}</b></td></tr>`).join('')}</table>
+    <table class="sc"><tr><th>PLATZ</th><th>GESAMT</th></tr>${order.map((o,k)=>`<tr><td>${k+1}. <span class="dot" style="background:${PCOL[o.p.c%PCOL.length]}"></span> ${esc(o.p.n)}</td><td><b>${toPar(o.t)}</b></td></tr>`).join('')}</table>
     ${amHost?'<div class="row2"><button class="btn" id="again">Revanche</button><button class="btn alt" id="toMenu">Zur Lobby</button></div>':'<p class="small">Der Host entscheidet, ob es eine Revanche gibt.</p>'}`);
   if(amHost){$('#again').onclick=()=>{hideModal();startOnline()};$('#toMenu').onclick=toLobby}
   snd('fanfare');
@@ -994,7 +996,7 @@ function renderLobby(){
   let h=`<div class="lbl">IM RAUM (${l.length})</div><div class="pl">${l.map(p=>`<div><span class="dot" style="background:${p.isMe?'var(--lime)':'#9fb3c4'}"></span><span class="lpn" data-p="${esc(p.peer)}"></span><small>${p.peer===host.peer?'Host':''}${p.isMe?(p.peer===host.peer?' · du':'du'):''}</small></div>`).join('')}</div>`;
   if(running){h+=`<p class="small">Ein Spiel läuft gerade (Runde ${HS.rd} von ${HS.rds}). ${mySlot()<0?'Du steigst in der nächsten Runde ein.':''}</p><div class="row2"><button class="btn" id="resume2">Zurück zum Spiel</button>${amHost?'<button class="btn alt" id="abort">Abbrechen</button>':''}</div>`}
   else if(amHost){h+=`<div class="lbl">RUNDEN</div><div class="seg" id="rSeg">${[3,5,8].map(n=>`<button data-v="${n}" class="${settings.rounds===n?'on':''}">${n}</button>`).join('')}</div>
-    <div class="lbl">GESPIELT WERDEN DIE LETZTEN … TEILE</div><div class="seg" id="wSeg">${[4,6,10,99].map(n=>`<button data-v="${n}" class="${settings.win===n?'on':''}">${n===99?'alle':n}</button>`).join('')}</div>
+    <div class="lbl">GESPIELT WIRD</div><div class="seg" id="wSeg">${[999,10,6].map(n=>`<button data-v="${n}" class="${settings.win===n?'on':''}">${n===999?'Ganze Bahn (wächst)':n+' Teile'}</button>`).join('')}</div>
     <div class="row2"><button class="btn" id="goOnline">Online-Spiel starten</button></div>`}
   else h+=`<p class="small" style="margin-top:12px">Warte, bis <b class="hn" style="color:#fff"></b> das Spiel startet.</p>`;
   el.innerHTML=h;
