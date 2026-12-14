@@ -598,7 +598,9 @@ function enterPhase(){
 // ---------- Eigener Online-Modus ohne Claude: Browser verbinden sich direkt (PeerJS), der Host ist die Mitte ----------
 const P2P=typeof window.Peer==='function';
 async function roomIdOf(pw){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('bahnbrecher|'+pw.trim().toLowerCase()));return'bahnbrecher-'+[...new Uint8Array(h)].slice(0,12).map(b=>b.toString(16).padStart(2,'0')).join('')}
-function openPeer(id){return new Promise((res,rej)=>{let done=false;const p=id?new Peer(id):new Peer();
+const ICE=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}];
+const PEER_OPTS=()=>({config:{iceServers:ICE}});
+function openPeer(id){return new Promise((res,rej)=>{let done=false;const p=id?new Peer(id,PEER_OPTS()):new Peer(PEER_OPTS());
   const t=setTimeout(()=>{if(!done){done=true;p.destroy();rej('network')}},15000);
   p.on('open',()=>{if(!done){done=true;clearTimeout(t);res(p)}});
   p.on('error',e=>{if(done)return;done=true;clearTimeout(t);p.destroy();rej(e&&e.type==='unavailable-id'?'taken':'network')})})}
@@ -620,7 +622,7 @@ async function hostRoom(pw){
 async function joinRoom(pw){
   const id=await roomIdOf(pw),peer=await openPeer(null),myId=peer.id;let self={},list=[],handler=null,errH=null,dead=false,st=null,snap;
   const c=peer.connect(id,{reliable:true});
-  try{await new Promise((res,rej)=>{const t=setTimeout(()=>rej('nohost'),12000);c.on('open',()=>{clearTimeout(t);res()});peer.on('error',e=>{clearTimeout(t);rej(e&&e.type==='peer-unavailable'?'nohost':'network')})})}
+  try{await new Promise((res,rej)=>{const t=setTimeout(()=>rej('blocked'),15000);c.on('open',()=>{clearTimeout(t);res()});peer.on('error',e=>{clearTimeout(t);rej(e&&e.type==='peer-unavailable'?'nohost':'network')})})}
   catch(e){try{peer.destroy()}catch(_){}throw e}
   const build=()=>{snap=Object.freeze([{peer:myId,sameTab:true,isMe:true,presence:self},...list.filter(p=>p&&typeof p.peer==='string'&&p.peer!==myId&&okPres(p.presence)).map(p=>({peer:p.peer,sameTab:false,isMe:false,presence:p.presence}))])};build();
   const send=()=>{if(st)return;st=setTimeout(()=>{st=null;if(c.open)try{c.send({t:'p',p:self})}catch(_){}},33)};
@@ -635,9 +637,9 @@ let p2pBusy=false;
 async function connectP2P(host){
   const pw=($('#pwIn')?.value||'').trim(),msg=$('#lobbyMsg');
   if(pw.length<4){if(msg)msg.textContent='Das Passwort braucht mindestens 4 Zeichen.';return}
-  if(p2pBusy)return;p2pBusy=true;if(msg)msg.textContent=host?'Raum wird geöffnet …':'Suche den Raum …';
+  if(p2pBusy)return;p2pBusy=true;if(msg)msg.textContent=host?'Raum wird geöffnet …':'Suche den Raum … (dauert bis zu 15 Sekunden)';
   try{room=host?await hostRoom(pw):await joinRoom(pw)}
-  catch(e){p2pBusy=false;if(msg)msg.textContent=e==='taken'?'Dieses Passwort benutzt gerade schon jemand. Nimm ein anderes.':e==='nohost'?'Kein Raum mit diesem Passwort gefunden. Hat der Host ihn schon geöffnet?':'Keine Verbindung möglich. Prüf dein Internet und versuch es nochmal.';return}
+  catch(e){p2pBusy=false;if(msg)msg.textContent=e==='taken'?'Dieses Passwort benutzt gerade schon jemand. Nimm ein anderes.':e==='nohost'?'Kein Raum mit diesem Passwort gefunden. Hat der Host ihn schon geöffnet und stimmt das Passwort?':e==='blocked'?'Der Raum ist da, aber euer Netzwerk blockiert die Verbindung. Das passiert oft im Uni-WLAN (eduroam). Probiert es über einen Handy-Hotspot.':'Keine Verbindung möglich. Prüf dein Internet und versuch es nochmal.';return}
   p2pBusy=false;me.jt=host?1:Date.now();
   room.onPeers(ch=>{const mine=ch.peers.find(p=>p.sameTab);if(mine)MYPEER=mine.peer;onRoom()},e=>lostRoom(e&&e.code));
   room.presence({n:me.n,jt:me.jt,solo:me.solo,sk:settings.skin});snd('place');renderLobby();
