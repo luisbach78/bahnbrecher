@@ -320,7 +320,7 @@ const MAT={grassA:M(0x6fd06a,{map:grassTex,roughness:.9}),grassB:M(0x62c25f,{map
  tee:M(0xffffff,{map:teeTex,roughness:.6}),rim:M(0xffffff,{roughness:.3}),hill:M(0x77d672,{map:grassTex,roughness:.9}),valley:M(0x4ba657,{roughness:.9}),bh:M(0x05050a,{roughness:1}),bhRing:M(0xa66bff,{emissive:0xa66bff,emissiveIntensity:1.8}),
  conv:new THREE.MeshStandardMaterial({map:convTex,roughness:.6}),boost:new THREE.MeshStandardMaterial({map:boostTex,emissive:0xff7a00,emissiveIntensity:.9,emissiveMap:boostTex}),
  spin:new THREE.MeshStandardMaterial({map:spinTex,roughness:.5}),wind:new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.75}),
- ramp:M(0xffb347,{roughness:.5}),goal:M(0x2f9e4f,{roughness:.55}),tramp:M(0x2a7de1,{emissive:0x0a2a66,roughness:.4}),rampStripe:M(0xffffff),wall:M(0xf3efe6,{roughness:.55}),trunk:M(0x7a5232,{roughness:1}),leaf:M(0x4fbf5a,{flatShading:true,roughness:.9}),leaf2:M(0x8ad45a,{flatShading:true,roughness:.9}),
+ ramp:M(0xffb347,{roughness:.5}),lip:M(0xffcf4a,{roughness:.5}),goal:M(0x2f9e4f,{roughness:.55}),tramp:M(0x2a7de1,{emissive:0x0a2a66,roughness:.4}),rampStripe:M(0xffffff),wall:M(0xf3efe6,{roughness:.55}),trunk:M(0x7a5232,{roughness:1}),leaf:M(0x4fbf5a,{flatShading:true,roughness:.9}),leaf2:M(0x8ad45a,{flatShading:true,roughness:.9}),
  ghostBad:new THREE.MeshBasicMaterial({color:0xff4060,transparent:true,opacity:.45,depthWrite:false}),flagM:M(0xff5d73,{side:THREE.DoubleSide,roughness:.6}),pole:M(0xf4f4f4,{metalness:.3,roughness:.3})};
 const capMats={};function capMat(b){if(!capMats[b])capMats[b]=M(b>=0?PCOL[b%PCOL.length]:'#ffffff',{roughness:.35});return capMats[b]}
 const slabA=[MAT.dirt,MAT.dirt,MAT.grassA,MAT.dirt,MAT.dirt,MAT.dirt],slabB=[MAT.dirt,MAT.dirt,MAT.grassB,MAT.dirt,MAT.dirt,MAT.dirt];
@@ -359,6 +359,8 @@ function buildTrack(ghostFrom=1e9){
     }
     if(k<last&&c.outDir!==c.inDir){const w1=c.inDir,w2=(c.outDir+2)%4;const qx=cx(c)+(DX[w1]+DX[w2])*2,qz=cz(c)+(DZ[w1]+DZ[w2])*2;
       const sg=[qx-DX[w2]*1.25,qz-DZ[w2]*1.25,qx-DX[w1]*1.25,qz-DZ[w1]*1.25];c.segs.push(sg);wallMesh(...sg,MAT.wall,.42,cap)}
+    if(k>G.tee&&!has(c,'gap')&&has(G.cells[k-1],'gap')){const d=(c.inDir+2)%4,mx=cx(c)+DX[d]*2,mz=cz(c)+DZ[d]*2,px=-DZ[d]*2,pz=DX[d]*2;
+      const sg=[mx-px,mz-pz,mx+px,mz+pz,1];c.segs.push(sg);wallMesh(sg[0],sg[1],sg[2],sg[3],MAT.lip,.16)}
     for(const f of c.feats)buildFeat(c,f,g,cap);
   }
   GHOST=false;
@@ -485,14 +487,14 @@ function hitCirc(b,x,z,r,e,kick,ox=0,oz=0){
 function collide(b){
   const i0=Math.round(b.x/CS),j0=Math.round(b.z/CS);
   for(let di=-1;di<=1;di++)for(let dj=-1;dj<=1;dj++){const c=G.map.get(key(i0+di,j0+dj));if(!c)continue;
-    for(const s of c.segs){const im=hitSeg(b,s[0],s[1],s[2],s[3],.1,.7);if(im>1.2)snd('wall',im)}
+    for(const s of c.segs){if(s[4]&&b.air>0)continue;const im=hitSeg(b,s[0],s[1],s[2],s[3],.1,.7);if(im>1.2)snd('wall',im)}
     for(const q of c.circs){const im=hitCirc(b,q.x,q.z,q.r,q.e,q.kick);if(im>.8){snd(q.s||'wall',im);if(q.s==='bump')fx('bump',b.x,.4,b.z)}}
     for(const d of c.dyn){const im=d.collide(b);if(im>.8)snd('wall',im)}}
 }
 function stepBall(b,h){
   if(b.tcd>0)b.tcd-=h;if(b.lip>0)b.lip-=h;
   if(b.cannon>0){b.cannon-=h;if(b.cannon<=0){const sp=15;b.vx=b.cfx*sp;b.vz=b.cfz*sp;b.air=b.cj*CS/sp;b.airT=b.air;b.h0=.9;b.jh=1.8;snd('boom');fx('boom',b.x,1,b.z)}return}
-  if(b.air>0){b.air-=h;b.x+=b.vx*h;b.z+=b.vz*h;collide(b);if(b.air<=0){b.air=0;snd('land');fx('dust',b.x,.1,b.z)}return}
+  if(b.air>0){b.air-=h;b.x+=b.vx*h;b.z+=b.vz*h;collide(b);if(b.air<=0){b.air=0;const ls=Math.hypot(b.vx,b.vz),ln=Math.min(ls*.6,7);if(ls>0){b.vx*=ln/ls;b.vz*=ln/ls}snd('land');fx('dust',b.x,.1,b.z)}return}
   const c=cellAt(b.x,b.z);if(!c){penalty(b,'out',null);return}
   const[u,v]=toL(c,b.x,b.z),F=c.f,sp0=Math.hypot(b.vx,b.vz);
   let fr=1,fx_=0,fz=0,hz=null;const addL=(lu,lv)=>{fx_+=F.fx*lu+F.rx*lv*F.m;fz+=F.fz*lu+F.rz*lv*F.m};
