@@ -838,17 +838,16 @@ function ballHits(b){
     const nx=dx/d,nz=dz/d;b.x=o.x+nx*2*BR;b.z=o.z+nz*2*BR;
     const vn=(b.vx-o.vx)*nx+(b.vz-o.vz)*nz;if(vn>=0)continue;
     if(sp+.05<Math.hypot(o.vx,o.vz))continue;
-    const j=-(1.9/2)*vn;b.vx+=j*nx;b.vz+=j*nz;o.vx-=j*nx;o.vz-=j*nz;
-    hitK++;setPres({hits:[...(me.hits||[]).slice(-3),{to:o.peer,vx:r2(o.vx),vz:r2(o.vz),k:hitK}]});snd('clack',Math.abs(vn)*2);fx('clack',(b.x+o.x)/2,.25,(b.z+o.z)/2);
+    const j=-vn;b.vx+=j*nx*.92;b.vz+=j*nz*.92;o.vx-=j*nx*1.2;o.vz-=j*nz*1.2;
+    hitK=Math.max(hitK+1,Date.now());setPres({hits:[...(me.hits||[]).slice(-3),{to:o.peer,vx:r2(o.vx),vz:r2(o.vz),k:hitK}]});snd('clack',Math.abs(vn)*2);fx('clack',(b.x+o.x)/2,.25,(b.z+o.z)/2);
   }
 }
 function readOthers(){
   OTHERS=[];if(!room||!HS||HS.solo)return;
   for(const q of peerList()){
     if(q.sameTab)continue;const pr=q.presence||{};const k=HS.pl.findIndex(p=>p.p===q.peer);if(k<0)continue;
-    if(Array.isArray(pr.hits)){let mx=0;for(const h of pr.hits){if(!h||h.to!==MYPEER)continue;const hk=num(h.k,1e9);mx=Math.max(mx,hk);
-        if(lastHit[q.peer]!==undefined&&hk>lastHit[q.peer]&&HS.ph==='play'&&!myDone&&!B.sunk&&myStrokes>0){B.vx=num(h.vx,25);B.vz=num(h.vz,25);if(!B.moving){B.moving=true;B.byShot=false;B.rt=0;shotT=0;endTimer=0}snd('clack');fx('clack',B.x,.25,B.z)}}
-      lastHit[q.peer]=Math.max(lastHit[q.peer]??mx,mx)}
+    if(Array.isArray(pr.hits)){for(const h of pr.hits){if(!h||h.to!==MYPEER)continue;const hk=num(h.k,1e15);if(hk<=(lastHit[q.peer]||0))continue;lastHit[q.peer]=hk;
+        if(Math.abs(Date.now()-hk)<6000&&HS.ph==='play'&&!myDone&&!B.sunk&&myStrokes>0){B.vx=num(h.vx,25);B.vz=num(h.vz,25);if(!B.moving){B.moving=true;B.byShot=false;B.rt=0;shotT=0;endTimer=0}snd('clack');fx('clack',B.x,.25,B.z)}}}
     const st=pr.st,b=pr.b;if(!st||st.r!==HS.rd||st.e!==HS.ep||!Array.isArray(b))continue;
     OTHERS.push({peer:q.peer,slot:k,name:HS.pl[k].n,x:num(b[0]),z:num(b[1]),y:num(b[2],10),vx:num(b[3],30),vz:num(b[4],30),vis:!!b[5],solid:!!b[6],done:!!st.d,sk:String(pr.sk||''),emo:pr.emo&&typeof pr.emo==='object'?{k:num(pr.emo.k,9)|0,t:num(pr.emo.t,1e15)}:null});
   }
