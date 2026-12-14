@@ -602,13 +602,14 @@ async function roomIdOf(pw){const h=await crypto.subtle.digest('SHA-256',new Tex
 // Verbindung wie bei Klebebaron: zuerst direkt (WebRTC mit TURN von PeerJS), sonst über ein Relay auf Port 443 (MQTT über WebSocket)
 const ICE=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},{urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478','turn:eu-0.turn.peerjs.com:3478?transport=tcp','turn:us-0.turn.peerjs.com:3478?transport=tcp'],username:'peerjs',credential:'peerjsp'}];
 const PEER_OPTS=()=>({debug:0,config:{iceServers:ICE,sdpSemantics:'unified-plan'}});
-const RELAYS=['wss://mqtt.eclipseprojects.io:443/mqtt','wss://test.mosquitto.org:8081'];
+const RELAYS=[['wss://public.cloud.shiftr.io',{username:'public',password:'public'}],['wss://mqtt.eclipseprojects.io:443/mqtt',{}],['wss://test.mosquitto.org:8081',{}]];
+const FORCE_RELAY=/[?&]relay\b/.test(location.search);
 function openPeer(id){return new Promise((res,rej)=>{if(typeof Peer!=='function'){rej('network');return}let done=false;const p=id?new Peer(id,PEER_OPTS()):new Peer(PEER_OPTS());
   const t=setTimeout(()=>{if(!done){done=true;p.destroy();rej('network')}},12000);
   p.on('open',()=>{if(!done){done=true;clearTimeout(t);res(p)}});
   p.on('error',e=>{if(done)return;done=true;clearTimeout(t);p.destroy();rej(e&&e.type==='unavailable-id'?'taken':'network')})})}
 function relayConnect(ri=0){return new Promise((res,rej)=>{if(typeof mqtt==='undefined'||ri>=RELAYS.length){rej('network');return}
-  let done=false,cli;try{cli=mqtt.connect(RELAYS[ri],{clientId:'bb'+Math.random().toString(36).slice(2,12),reconnectPeriod:2500,connectTimeout:8000,clean:true,keepalive:20})}catch(e){relayConnect(ri+1).then(res,rej);return}
+  let done=false,cli;try{cli=mqtt.connect(RELAYS[ri][0],{...RELAYS[ri][1],clientId:'bb'+Math.random().toString(36).slice(2,12),reconnectPeriod:2500,connectTimeout:8000,clean:true,keepalive:20})}catch(e){relayConnect(ri+1).then(res,rej);return}
   const t=setTimeout(()=>{if(!done){done=true;try{cli.end(true)}catch(_){}relayConnect(ri+1).then(res,rej)}},9000);
   cli.on('connect',()=>{if(!done){done=true;clearTimeout(t);res(cli)}});cli.on('error',()=>{})})}
 const okPres=p=>p&&typeof p==='object'&&!Array.isArray(p)&&JSON.stringify(p).length<6000;
@@ -622,7 +623,7 @@ async function hostRoom(pw){
   const build=()=>{snap=Object.freeze([{peer:id,sameTab:true,isMe:true,presence:self},...[...conns.values(),...mconns.values()].filter(e=>e.pr).map(e=>({peer:e.id,sameTab:false,isMe:false,presence:e.pr}))])};build();
   const list=()=>snap.map(p=>({peer:p.peer,presence:p.presence}));
   const bcast=()=>{if(!bt)bt=setTimeout(()=>{bt=null;const l=list();for(const e of conns.values())if(e.c.open)try{e.c.send({t:'all',list:l})}catch(_){}},33);
-    if(mq&&mconns.size&&!mt)mt=setTimeout(()=>{mt=null;if(mq.connected)mq.publish(base+'h',JSON.stringify({t:'all',list:list()}),{qos:0})},60)};
+    if(mq&&mconns.size&&!mt)mt=setTimeout(()=>{mt=null;if(mq.connected)mq.publish(base+'h',JSON.stringify({t:'all',list:list()}),{qos:0})},90)};
   const changed=()=>{build();if(handler)handler({peers:snap});bcast()};
   const full=()=>conns.size+mconns.size>=5;
   if(peer){peer.on('connection',c=>{
@@ -657,7 +658,7 @@ async function joinDirect(id){
 async function joinRelay(id){
   const mq=await relayConnect(),base='bahnbrecher-v1/'+id+'/',myId='m'+Math.random().toString(36).slice(2,12);let st=null,pend=null;
   const pub=o=>{if(mq.connected)mq.publish(base+'g/'+myId,JSON.stringify(o),{qos:0})};
-  const api=guestApi(myId,(self,now)=>{if(self===null){pub({t:'bye'});return}pend=self;if(now){pub({t:'p',p:pend});return}if(!st)st=setTimeout(()=>{st=null;pub({t:'p',p:pend})},60)},()=>{try{mq.end(true)}catch(_){}});
+  const api=guestApi(myId,(self,now)=>{if(self===null){pub({t:'bye'});return}pend=self;if(now){pub({t:'p',p:pend});return}if(!st)st=setTimeout(()=>{st=null;pub({t:'p',p:pend})},90)},()=>{try{mq.end(true)}catch(_){}});
   mq.subscribe(base+'h');mq.on('message',(t,p)=>{const d=parseMsg(p);if(d)api.recv(d)});
   await new Promise((res,rej)=>{let got=false;const iv=setInterval(()=>pub({t:'p',p:{jt:Date.now(),n:me.n}}),1500);pub({t:'p',p:{jt:Date.now(),n:me.n}});
     const t=setTimeout(()=>{clearInterval(iv);if(!got){try{mq.end(true)}catch(_){}rej('nohost')}},10000);
@@ -666,7 +667,7 @@ async function joinRelay(id){
 }
 async function joinRoom(pw){
   const id=await roomIdOf(pw);let why='network';
-  try{const a=await joinDirect(id);a.code=pw;return a}catch(e){why=e}
+  if(!FORCE_RELAY)try{const a=await joinDirect(id);a.code=pw;return a}catch(e){why=e}
   if(why==='full')throw why;
   const msg=$('#lobbyMsg');if(msg)msg.textContent='Direkte Verbindung blockiert, versuche es über das Relay …';
   try{const a=await joinRelay(id);a.code=pw;a.relay=true;return a}catch(e){throw why==='nohost'||e==='nohost'?'nohost':'blocked'}
